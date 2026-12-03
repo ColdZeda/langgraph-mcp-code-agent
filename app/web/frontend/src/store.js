@@ -28,6 +28,8 @@ export const store = reactive({
   permissionQueue: [],
   // 节点级进度（Planner/Executor 每步/Verifier），任务开始清空
   progress: [],
+  runHeading: '',
+  runRoute: '',
   // 任务状态条（时长 / 步数 / 用量）。
   // 由后端 `status` 事件刷新；两次事件之间的那 1 秒由本地计时器补 ——
   // ⚠️ 弹出权限弹框时**冻结**（与后端口径一致：人工确认的等待不算任务时间）。
@@ -50,6 +52,7 @@ export const store = reactive({
   effectiveModels: {},
 })
 
+let progressSeq = 0
 let ws = null
 let reconnectTimer = null
 
@@ -130,6 +133,8 @@ function handleWsMessage(msg) {
   }
   // 人工确认：后端要求确认某个工具调用 → 弹框（多个请求排队，逐个问）
   if (msg.type === 'permission_request') {
+    const seconds = msg.timeoutSec ?? store.confirmTimeoutSec
+    msg.expiresAt = seconds > 0 ? Date.now() + seconds * 1000 : null
     if (store.permissionRequest) store.permissionQueue.push(msg)
     else store.permissionRequest = msg
     return
@@ -138,6 +143,9 @@ function handleWsMessage(msg) {
     store.sending = true
     store.stopping = false
     store.progress = []
+    const mode = msg.mode || store.mode
+    store.runRoute = mode === 'single' ? '单执行器' : mode === 'multi' ? '多阶段任务' : '自动路由'
+    store.runHeading = mode === 'auto' ? '等待复杂度判断' : '正在准备任务'
     // 状态条先按 0 起（墙钟上限来自后端，不在这里写死）
     store.status = {
       elapsedSec: 0, pausedSec: 0, steps: 0, tokens: 0, usageLimit: 0,
@@ -163,7 +171,13 @@ function handleWsMessage(msg) {
   }
   // 节点级进度 —— 任务进行中就能看到走到哪一步了
   if (msg.type === 'node') {
-    store.progress.push({ id: `p_${Date.now()}_${store.progress.length}`, text: progressLine(msg) })
+    const line = progressLine(msg)
+    if (msg.node === 'route' && msg.status === 'end') {
+      store.runRoute = msg.route === 'simple' ? '简单任务 · 仅 Executor' : '复杂任务 · 三阶段'
+    }
+    store.runHeading = msg.node === 'executor' && msg.status === 'step'
+      ? `Executor 执行中 · 第 ${msg.step} 步` : line
+    store.progress.push({ id: `p_${++progressSeq}`, text: line })
     if (store.progress.length > 40) store.progress.shift()
     return
   }

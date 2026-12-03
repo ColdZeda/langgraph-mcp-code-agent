@@ -310,8 +310,21 @@ class PermissionRequest:
 
     def to_payload(self, request_id: str, timeout: float | None) -> dict:
         """给前端 `permission_request` 消息用的载荷（键名 camelCase，与其它消息一致）。"""
+        preview = None
+        if self.tool_name in {"write_file", "write_file_to_vm"} and isinstance(self.args, dict):
+            path = self.args.get("file_path")
+            body = self.args.get("text" if self.tool_name == "write_file" else "content")
+            if isinstance(path, str) and isinstance(body, str):
+                preview = {
+                    "target": path[:240],
+                    "targetClipped": len(path) > 240,
+                    "text": body[:200],
+                    "clipped": len(body) > 200,
+                    "append": self.tool_name == "write_file" and self.args.get("append") is True,
+                }
         return {
             "type": "permission_request",
+            "writePreview": preview,
             "requestId": request_id,
             "tool": self.tool_name,
             "args": self.args_brief(),

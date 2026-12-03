@@ -290,7 +290,7 @@ async function doPurgeSystem() {
     </main>
     <SettingsPanel v-if="store.showSettings" @close="store.showSettings = false" />
     <KnowledgePanel v-if="store.showKnowledge" @close="store.showKnowledge = false" />
-    <PermissionDialog />
+    <PermissionDialog v-if="store.permissionRequest" :key="store.permissionRequest.requestId" />
   </div>
 </template>
 

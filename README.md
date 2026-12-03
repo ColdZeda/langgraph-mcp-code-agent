@@ -7,7 +7,7 @@
 
 [![CI](https://github.com/ColdZeda/langgraph-mcp-code-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/ColdZeda/langgraph-mcp-code-agent/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.13-blue)
-![Tests](https://img.shields.io/badge/tests-743%20%2B%205%20integration-brightgreen)
+![Tests](https://img.shields.io/badge/tests-749%20%2B%205%20integration-brightgreen)
 ![Eval](https://img.shields.io/badge/eval-30%2F30%20%C2%B7%20163%20assertions-success)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
@@ -20,21 +20,24 @@
 |---|---|
 | **评估**（30 题 / **163 条强断言**） | **single 30/30、multi 30/30**，平均分 **1.0000**；状态 124 / 轨迹 29 / 文本 10 全过 |
 | **成本画像**（multi ÷ single） | token **中位 1.58×**（总量 1.71×）、时间 2.07×；**Verifier 占总 token 25%** |
-| **自动化测试** | **743** 条单元/工具级（约 30 秒跑完）+ **5** 条真集成测试（默认不跑，见「如何验证」） |
+| **自动化测试** | **749** 条单元/工具级（按 pytest 收集口径）+ **5** 条真集成测试（默认不跑，见「如何验证」） |
 | **覆盖率 / 静态检查** | 78%~79%（`--cov`，随依赖容器状态波动）/ `ruff check` + `ruff format --check` |
 | **RAG 检索对照**（2×2 消融 + 全量召回） | 正解文件 top-1 **0.40 → 0.60**、干扰项 0.60 → 0.40、延迟 12.8ms → 86.7ms（明细见「上下文工程」） |
 | **可控性** | 任务可随时停止（协作式取消：节点入口 / ReAct 每步 / 每次工具调用前，共 3 个检查点）+ **15 分钟墙钟**（人工确认期间不计时）；「预算或墙钟终止」与「验收未通过」严格区分，停止后已完成产物一律保留 |
 
-![启动后的界面：侧栏 + 任务状态条](docs/evidence/界面截图-2026-10-09/主界面.png)
-*主界面：左侧切执行模式 / 权限模式 / 历史会话，右侧输入任务*
+![首屏的两个只读任务入口](docs/evidence/ui-20261204/home.png)
+*选择「浏览工作目录」或「总结 README」填入提示词，编辑后发送。*
 
-![真实任务：Planner 计划 + Executor 结果 + 验收通过](docs/evidence/界面截图-2026-10-09/Planner计划与Executor结果.png)
-*multi 模式：Planner 计划 → Executor 执行 → Verifier 验收；卡片汇总模型 / 打回次数 / 步数 / token / 耗时*
+![简单任务直通 Executor 的运行状态](docs/evidence/ui-20261204/route.png)
+*状态条显示实际路由、当前执行节点和步骤。*
 
-![权限确认弹框：参数、倒计时、停止任务](docs/evidence/界面截图-2026-10-09/权限确认弹框与停止按钮.png)
-*「需确认」档的写操作弹框：参数、倒计时、「本会话总是允许」、停止按钮*
+![写入文件时确认目标、内容和权限](docs/evidence/ui-20261204/permission.png)
+*确认前可核对目标路径和写入内容。「拒绝本次」拒绝当前调用，「停止任务」在下一个检查点结束整项任务。*
 
-更多界面（知识库面板 / 四个角色的模型 / token 明细）见 [`docs/evidence/界面截图-2026-10-09/`](docs/evidence/界面截图-2026-10-09/)。
+![E003 只读任务的验收结论、回答与工具调用数](docs/evidence/ui-20261204/result.png)
+*结果卡先显示结论和回答。执行器工具调用按完整轨迹计数，最多展示前 30 条。*
+
+运行与确认截图使用新版界面的隔离协议回放。结果卡回放 [E003 的只读评测记录](docs/evidence/v3-multi.json)。知识库、角色模型和 token 明细见[历史截图](docs/evidence/界面截图-2026-10-09/)。
 
 ## 能力总览
 
@@ -438,7 +441,7 @@ uv run python evals/rag_ablation.py --reps 10 --archive # 改造前后消融（�
 
 | 做什么 | 命令 | 说明 |
 |---|---|---|
-| 单元 + 工具级测试 | `uv run python -m pytest tests/ -q` | **743 条，约 30 秒**；其中 5 条集成测试默认**不跑** |
+| 单元 + 工具级测试 | `uv run python -m pytest tests/ -q` | 默认选中 **749 条**，另有 5 条集成测试 |
 | 静态检查 | `uv run ruff check .` + `uv run ruff format --check .` | CI 里跑的就是这两条 |
 | **真集成测试**（要真依赖） | `uv run python -m pytest -m integration -v` | **5 条**：真 MySQL / 真 WSL / 真 SearXNG / 真 Redis / 真 RAG；环境不可用**自动跳过**。只能 Windows 本机跑（Linux runner 没有 WSL），所以**不在 CI 里** |
 | **RAG 本地模型装没装** | `uv run python scripts/fetch_models.py --dry-run` | 只看状态、**不下载**；缺模型时直接给装法 |
@@ -478,7 +481,7 @@ uv run python evals/rag_ablation.py --reps 10 --archive # 改造前后消融（�
 ├── scripts/                   # fetch_models.py（装 RAG 两个本地模型）/ mysql-init/*.sql / run/（起停脚本）
 ├── runtime/                   # gitignore：checkpoints · sessions · web-settings · permissions.log · tool_results 等
 ├── evals/                     # 30 题 + 43 判定器 + 预检 + 合并 + 语料隔离（详见「评估体系」）
-├── tests/                     # 743 个测试（含默认不跑的集成测试 test_integration_mcp.py）
+├── tests/                     # 单元、工具级与集成测试
 ├── docs/                      # architecture.md（6 条 ADR）· evidence/（原始结果）· records/（过程账）· archive/
 ├── AGENTS.md                  # AI 助手约定与已知坑
 ├── docker-compose.yml         # mysql / searxng / redis（nginx 由 WSL 侧 compose 管）

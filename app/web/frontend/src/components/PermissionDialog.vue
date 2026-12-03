@@ -21,24 +21,23 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { respondPermission, stopTask, store } from '../store'
 
 const alwaysAllow = ref(false) // ← 默认不勾
-const remaining = ref(store.confirmTimeoutSec || 0)
-let timer = null
-
 const request = computed(() => store.permissionRequest)
 const queueLength = computed(() => store.permissionQueue.length)
+const now = ref(Date.now())
+const remaining = computed(() => Math.max(0, Math.ceil(((request.value?.expiresAt || 0) - now.value) / 1000)))
+let timer = null
 
+function refreshClock() {
+  now.value = Date.now()
+  if (request.value?.expiresAt && remaining.value === 0) {
+    // The server owns the decision. Drop expired requests without sending an approval.
+    store.permissionRequest = store.permissionQueue.shift() || null
+  }
+}
 onMounted(() => {
-  if (!remaining.value) return
-  timer = setInterval(() => {
-    remaining.value -= 1
-    if (remaining.value <= 0) {
-      clearInterval(timer)
-      // 后端已按"无人应答"自动拒绝，这里只负责把框收掉
-      store.permissionRequest = null
-    }
-  }, 1000)
+  refreshClock()
+  timer = setInterval(refreshClock, 500)
 })
-
 onUnmounted(() => clearInterval(timer))
 
 function decide(allow) {
@@ -66,7 +65,7 @@ function stopEverything() {
 <template>
   <!-- ⚠️ `:key` 用 requestId：队列里换到下一个请求时要**重新挂载**，倒计时才会重头开始 -->
   <div v-if="request" :key="request.requestId" class="overlay">
-    <div class="dialog" :class="{ danger: request.highRisk }">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="permission-title" :class="{ danger: request.highRisk }">
       <div class="head">
         <span class="badge" :class="request.highRisk ? 'badge-danger' : 'badge-normal'">
           {{ request.highRisk ? '🔴 高危操作' : '需要确认' }}
@@ -76,11 +75,24 @@ function stopEverything() {
         <span class="countdown" v-if="remaining > 0">{{ remaining }}s 后自动拒绝</span>
       </div>
 
+      <h2 id="permission-title" class="operation">
+        <template v-if="request.writePreview">
+          {{ request.writePreview.append ? '请求追加到' : '请求写入' }}
+          <code>{{ request.writePreview.target }}{{ request.writePreview.targetClipped ? '…（路径已截断）' : '' }}</code>
+        </template>
+        <template v-else>确认调用 <code>{{ request.tool }}</code></template>
+      </h2>
+      <template v-if="request.writePreview">
+        <div class="args-label">写入内容{{ request.writePreview.clipped ? '（前 200 个字符）' : '' }}</div>
+        <pre class="args">{{ request.writePreview.text || '（空内容）' }}</pre>
+      </template>
       <p class="note" v-if="request.note">{{ request.note }}</p>
       <p class="note muted" v-else>该工具属于「写 / 执行类」，在「需确认」权限模式下需要你放行。</p>
 
-      <div class="args-label">参数</div>
-      <pre class="args">{{ request.args }}</pre>
+      <details class="params" :open="!request.writePreview || request.highRisk">
+        <summary>调用参数预览</summary>
+        <pre class="args">{{ request.args }}</pre>
+      </details>
 
       <label class="always">
         <input type="checkbox" v-model="alwaysAllow" />
@@ -96,8 +108,8 @@ function stopEverything() {
         >
           ⏹ 停止任务
         </button>
-        <button class="btn deny" @click="decide(false)">拒绝</button>
-        <button class="btn allow" @click="decide(true)">允许执行</button>
+        <button class="btn deny" @click="decide(false)">拒绝本次</button>
+        <button class="btn allow" @click="decide(true)">{{ alwaysAllow ? '允许并记住' : '允许本次' }}</button>
       </div>
       <p class="hint">
         「停止任务」= 让整个任务在下一步边界停下（已保留的产物不回滚）；「拒绝」只否掉这一次调用，任务会继续。
@@ -135,12 +147,16 @@ function stopEverything() {
 .always code { color: #93c5fd; }
 .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 .btn { padding: 8px 18px; border-radius: 8px; border: 1px solid transparent; font-size: 13px; cursor: pointer; }
-.btn.deny { background: transparent; border-color: #64748b; color: #cbd5e1; }
+.btn.deny { background: transparent; border-color: #acbdd2; color: #cbd5e1; }
 .btn.deny:hover { background: #334155; }
 .btn.allow { background: #2563eb; color: #fff; }
 .btn.allow:hover { background: #1d4ed8; }
 /* 停止按钮**靠左**放，与「拒绝 / 允许执行」拉开距离，避免误点 */
 .btn.stop { margin-right: auto; background: #b91c1c; color: #fff; }
 .btn.stop:hover { background: #dc2626; }
-.hint { margin-top: 10px; font-size: 11.5px; line-height: 1.6; color: #64748b; }
+.hint { margin-top: 10px; font-size: 11.5px; line-height: 1.6; color: #acbdd2; }
+.operation { margin: 14px 0 4px; color: #f1f5f9; font-size: 19px; overflow-wrap: anywhere; }
+.params { margin-top: 13px; color: #b8c9de; font-size: 13px; }
+.params summary { cursor: pointer; }
+.dialog { max-height: 92vh; overflow: auto; }
 </style>

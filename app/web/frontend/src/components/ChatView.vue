@@ -5,6 +5,16 @@ import ResultCard from './ResultCard.vue'
 import MarkdownText from './MarkdownText.vue'
 
 const input = ref('')
+const inputEl = ref(null)
+const examples = [
+  { title: '浏览工作目录', prompt: '只读列出当前工作区顶层的文件和目录，并说明它们的用途。' },
+  { title: '总结 README', prompt: '在当前工作区查找 README.md。如果存在，请只读并总结三个要点，标出来源路径。' },
+]
+async function fillExample(example) {
+  input.value = example.prompt
+  await nextTick()
+  inputEl.value?.focus()
+}
 const listEl = ref(null)
 
 const scrollToBottom = () => nextTick(() => {
@@ -12,6 +22,7 @@ const scrollToBottom = () => nextTick(() => {
 })
 
 const send = () => {
+  if (!store.modelReady || store.wsStatus !== 'open' || store.sending || !input.value.trim()) return
   sendChat(input.value)
   input.value = ''
   scrollToBottom()
@@ -57,8 +68,12 @@ defineExpose({ newSession })
     <div class="list" ref="listEl">
       <div v-if="!store.messages.length" class="empty">
         <h2>Code Agent-novi</h2>
-        <p>Planner → Executor → Verifier 三阶段协作</p>
-        <p class="tip">试试：读取当前目录结构 / 查询 MySQL 数据库列表 / 在知识库中搜索 MCP 协议要点</p>
+        <p>选择一个只读任务，或在下方描述你想做的事。</p>
+        <div class="examples">
+          <button v-for="example in examples" :key="example.title" type="button" @click="fillExample(example)">
+            {{ example.title }} <span aria-hidden="true">↘</span>
+          </button>
+        </div>
       </div>
 
       <template v-for="m in store.messages" :key="m.id">
@@ -67,7 +82,11 @@ defineExpose({ newSession })
         </div>
         <div v-else class="row assistant">
           <div v-if="m.phase === 'running'" class="bubble running-bubble">
-            <div class="running-head"><span class="spinner"></span>{{ m.text }}</div>
+            <div class="running-head" role="status">
+              <span class="spinner"></span>
+              <strong>{{ store.stopping ? '正在停止任务' : store.permissionRequest ? '等待你的确认' : store.runHeading }}</strong>
+              <span class="route-label">{{ store.runRoute }}</span>
+            </div>
             <!-- 任务状态条（时长 / 步数 / 用量）—— 跑长任务时一眼看得出"烧到哪了" -->
             <div v-if="status" class="statusbar">
               <span class="sb-item">
@@ -121,7 +140,10 @@ defineExpose({ newSession })
             </div>
             <!-- 节点级进度，任务进行中就看得见走到哪一步 -->
             <ol v-if="store.progress.length" class="progress">
-              <li v-for="p in store.progress" :key="p.id">{{ p.text }}</li>
+              <li v-for="p in store.progress" :key="p.id">
+                <details v-if="p.text.length > 52"><summary> {{ p.text.slice(0, 52) }}…</summary>{{ p.text }}</details>
+                <span v-else>{{ p.text }}</span>
+              </li>
             </ol>
           </div>
           <div v-else-if="m.phase === 'error'" class="bubble error-bubble">{{ m.text }}</div>
@@ -145,7 +167,7 @@ defineExpose({ newSession })
     </div>
 
     <div class="input-area">
-      <textarea
+      <textarea ref="inputEl"
         v-model="input"
         :placeholder="
           !store.modelReady
@@ -192,7 +214,7 @@ defineExpose({ newSession })
 .status.connecting { color: #eab308; }
 .status.closed { color: #ef4444; }
 .list { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
-.empty { text-align: center; margin-top: 18vh; color: #64748b; }
+.empty { text-align: center; margin-top: 18vh; color: #a7b6cc; }
 .empty h2 { color: #e2e8f0; margin-bottom: 8px; }
 .empty .tip { font-size: 12px; margin-top: 6px; }
 .row.user { display: flex; justify-content: flex-end; }
@@ -205,7 +227,7 @@ defineExpose({ newSession })
 .statusbar { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-style: normal;
   font-size: 12px; color: #cbd5e1; font-variant-numeric: tabular-nums; }
 .sb-item { background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 2px 8px; }
-.sb-dim { color: #64748b; }
+.sb-dim { color: #a7b6cc; }
 /* 「N 次调用未计量」——警示色：数字偏低这件事必须显眼，否则会被误读成"很省" */
 .sb-warn { color: #fbbf24; border-color: #92400e; }
 /* 状态条上的停止按钮：红底、明显但不喧宾夺主（与输入区那个是同一个动作） */
@@ -214,7 +236,7 @@ defineExpose({ newSession })
 .sb-stop:hover:not(:disabled) { background: #b91c1c; }
 .sb-stop:disabled { opacity: 0.6; cursor: default; }
 .progress { margin: 8px 0 0 20px; padding: 0; list-style: none; font-style: normal; font-size: 12px; line-height: 1.9; color: #93c5fd; max-height: 220px; overflow-y: auto; }
-.progress li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.progress li { white-space: normal; overflow-wrap: anywhere; }
 .assistant-bubble { background: #1e293b; border: 1px solid #334155; }
 .history-tag { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 6px; background: #334155; color: #94a3b8; font-size: 11px; vertical-align: 1px; }
 .error-bubble { background: #450a0a; border: 1px solid #b91c1c; color: #fca5a5; }
@@ -231,4 +253,12 @@ textarea:focus { outline: none; border-color: #3b82f6; }
 .input-area button.btn-stop { background: #b91c1c; width: 110px; }
 .input-area button.btn-stop:hover:not(:disabled) { background: #dc2626; }
 .input-area button.btn-stop:disabled { background: #7f1d1d; color: #fecaca; }
+.examples { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.examples button { background: #1e293b; color: #e2e8f0; border: 1px solid #526785; border-radius: 8px; padding: 10px 16px; cursor: pointer; font: inherit; }
+.examples button:hover, .examples button:focus-visible { border-color: #93c5fd; }
+.examples button span { color: #93c5fd; margin-left: 10px; }
+.running-head { flex-wrap: wrap; gap: 6px; font-style: normal; color: #e2e8f0; }
+.route-label { margin-left: 6px; font-size: 12px; color: #a5caff; }
+.progress { font-size: 13px; }
+.progress summary { cursor: pointer; }
 </style>

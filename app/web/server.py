@@ -936,6 +936,30 @@ def _summarize_trace(trace_list: list[dict], limit: int = 30, arg_chars: int = 2
     return out
 
 
+def _present_executor_output(result: dict) -> dict:
+    """Count the full executor trace before trimming. Only report acknowledged workspace writes."""
+    trace = result.get("executor_trace_list") or []
+    written = {}
+    for message in result.get("executor_messages") or []:
+        content = getattr(message, "content", None)
+        if (
+            getattr(message, "type", None) == "tool"
+            and getattr(message, "name", None) == "write_file"
+            and getattr(message, "status", None) != "error"
+            and isinstance(content, str)
+            and content.startswith("File written successfully to ")
+            and content.endswith(".")
+        ):
+            path = content.removeprefix("File written successfully to ")[:-1]
+            if path:
+                written[path] = None
+    return {
+        "toolTrace": _summarize_trace(trace),
+        "executorToolCount": len(trace),
+        "writtenFiles": list(written),
+    }
+
+
 async def _send(ws: WebSocket, state: dict, payload: dict) -> None:
     """统一的出站发送。
 
@@ -1005,7 +1029,8 @@ async def _run_chat(
             {
                 "type": "start",
                 "threadId": thread_id,
-                "message": "Planner → Executor → Verifier 协作中...",
+                "mode": exec_mode,
+                "message": "正在准备任务…",
                 "permissionMode": permission_mode,
                 "permissionModeLabel": mode_label(permission_mode),
                 # 界面据此显示"墙钟上限"（0 = 不限制）
@@ -1076,7 +1101,8 @@ async def _run_chat(
                 "plan": result["plan"],
                 "verdict": result["verdict"],
                 "finalResponse": result["final_response"],
-                "toolTrace": _summarize_trace(result.get("executor_trace_list")),
+                **_present_executor_output(result),
+                "budgetExceeded": bool(result.get("budget_exceeded")),
                 "tokenUsage": result.get("token_usage", 0),
                 # token **明细**（计费原料）：输入 / 输出 / 缓存命中 / 调用次数 / 未计量次数 …
                 # ⚠️ 只计量、不算钱（没有价格表）；结果卡片用它显示拆分，缺口径时显示「未计量」

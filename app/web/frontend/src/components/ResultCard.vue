@@ -1,5 +1,4 @@
 <script setup>
-import { ref } from 'vue'
 import MarkdownText from './MarkdownText.vue'
 
 const props = defineProps({ result: { type: Object, required: true } })
@@ -42,11 +41,16 @@ const tokenSplit = (() => {
   return parts.join(' / ')
 })()
 
-const noVerdictLabel = (() => {  if (props.result.mode === 'single') return 'single 模式，无验收环节'
+const noVerdictLabel = (() => {
+  if (props.result.mode === 'single') return 'single 模式，无验收环节'
   if (props.result.route === 'simple') return 'auto 判为简单任务，直通 Executor'
   return `${props.result.mode || '未知'} 模式未产出裁定`
 })()
-const showTrace = ref(false)
+const traceShown = props.result.toolTrace?.length || 0
+const traceTotal = props.result.executorToolCount
+const traceLabel = Number.isInteger(traceTotal)
+  ? `执行器工具调用 ${traceTotal} 次${traceTotal > traceShown ? ` · 展示前 ${traceShown} 条` : ''}`
+  : `执行器工具明细 · ${traceShown} 条`
 
 /** 本轮是不是被**停止**的（用户点停止 / 墙钟到点）。
  *  为什么要单独判：停止时根本没有验收结论，若走下面那条"未产出裁定"分支，
@@ -86,33 +90,7 @@ const modelsUsed = (() => {
 
 <template>
   <div class="result">
-    <div v-if="planObj?.steps?.length" class="card plan">
-      <div class="card-head">📋 Planner 计划 · {{ planObj.goal }}</div>
-      <ol class="steps">
-        <li v-for="(s, i) in planObj.steps" :key="i">{{ s }}</li>
-      </ol>
-    </div>
-
-    <div class="card answer">
-      <div class="card-head">🤖 Executor 结果</div>
-      <!-- 现在走 MarkdownText（marked + DOMPurify，见该组件注释）。 -->
-      <MarkdownText :text="result.finalResponse" />
-    </div>
-
-    <div v-if="result.toolTrace?.length" class="card trace">
-      <div class="card-head toggle" @click="showTrace = !showTrace">
-        🔧 工具调用 {{ result.toolTrace.length }} 次 {{ showTrace ? '▾' : '▸' }}
-      </div>
-      <div v-if="showTrace" class="trace-list">
-        <div v-for="(t, i) in result.toolTrace" :key="i" class="trace-item">
-          <span class="trace-idx">{{ i + 1 }}</span>
-          <code class="trace-name">{{ t.name }}</code>
-          <code class="trace-args">{{ t.args }}</code>
-        </div>
-      </div>
-    </div>
-
-    <div class="card footer-row">
+    <div class="outcome">
       <!-- 入口发现"模板没替换" ⇒ 只回问、**没进图**（不是"没验收"） -->
       <span v-if="result.needsClarification" class="badge ask">
         ❓ 需要你确认（我没开跑）
@@ -121,28 +99,54 @@ const modelsUsed = (() => {
       <span v-else-if="result.cancelled" class="badge stop" :title="cancelStageText">
         ⏹ 已停止 · {{ cancelLabel }}
       </span>
+      <span v-else-if="result.budgetExceeded" class="badge stop">已停止 · 达到 token 预算</span>
       <span v-else-if="hasVerdict" class="badge" :class="passed ? 'pass' : 'fail'">
         {{ passed ? '✓ 验收通过' : '✗ 验收未通过' }}
       </span>
-      <span v-else class="badge none">— 本轮未验收（{{ noVerdictLabel }}）</span>
-      <span v-if="!result.cancelled && verdictObj?.reason && !passed" class="reason">{{ verdictObj.reason }}</span>
-      <span v-if="modelsUsed.all.length" class="models" :title="modelsUsed.roles">
-        🧠 本轮实际使用：{{ modelsUsed.all.join('、') }}
-      </span>
-      <span class="meta">
-        打回 {{ result.retryCount }} 次 · 步数 {{ result.stepCount }} · token {{ result.tokenUsage }}<span
-          v-if="tokenSplit"
-          class="meta-dim"
-        >（{{ tokenSplit }}）</span> · 耗时 {{ result.elapsedSec }}s<span
-          v-if="result.pausedSec >= 1"
-          class="meta-dim"
-        >（含人工确认等待 {{ Math.round(result.pausedSec) }}s）</span>
-      </span>
-      <!-- provider 没返回 usage 的调用次数 >0 ⇒ token 数**偏低**，必须显式说明（别让人误读成"很省"） -->
-      <span v-if="result.tokenDetail?.unmetered_calls" class="meta-warn">
-        ⚠️ 有 {{ result.tokenDetail.unmetered_calls }} 次调用未返回用量，实际 token 高于此处统计
-      </span>
+      <span v-else class="badge none">{{ result.mode === 'single' || result.route === 'simple' ? '执行完成' : '本轮未验收' }} · {{ noVerdictLabel }}</span>
+      <span v-if="!result.cancelled && !result.budgetExceeded && verdictObj?.reason && !passed" class="reason">{{ verdictObj.reason }}</span>
     </div>
+    <section class="card answer">
+      <div class="card-head">{{ result.needsClarification ? '需要补充的信息' : '执行结果' }}</div>
+      <ul v-if="result.writtenFiles?.length" class="outputs" aria-label="已写入的文件">
+        <li v-for="path in result.writtenFiles" :key="path">已写入 <code>{{ path }}</code></li>
+      </ul>
+      <MarkdownText :text="result.finalResponse" />
+    </section>
+    <details v-if="planObj?.steps?.length" class="card plan">
+      <summary>Planner 计划 · {{ planObj.steps.length }} 步</summary>
+      <p>{{ planObj.goal }}</p>
+      <ol class="steps"><li v-for="(step, index) in planObj.steps" :key="index">{{ step }}</li></ol>
+    </details>
+    <details v-if="traceShown" class="card trace">
+      <summary>{{ traceLabel }}</summary>
+      <ol class="trace-list">
+        <li v-for="(t, i) in result.toolTrace" :key="i" class="trace-item">
+          <span class="trace-idx">{{ i + 1 }}</span><code class="trace-name">{{ t.name }}</code><code class="trace-args">{{ t.args }}</code>
+        </li>
+      </ol>
+    </details>
+    <details class="card metrics">
+      <summary>运行明细与用量</summary>
+      <div class="footer-row">
+        <span v-if="modelsUsed.all.length" class="models" :title="modelsUsed.roles">
+          🧠 本轮实际使用：{{ modelsUsed.all.join('、') }}
+        </span>
+        <span class="meta">
+          打回 {{ result.retryCount }} 次 · 步数 {{ result.stepCount }} · token {{ result.tokenUsage }}<span
+            v-if="tokenSplit"
+            class="meta-dim"
+          >（{{ tokenSplit }}）</span> · 耗时 {{ result.elapsedSec }}s<span
+            v-if="result.pausedSec >= 1"
+            class="meta-dim"
+          >（含人工确认等待 {{ Math.round(result.pausedSec) }}s）</span>
+        </span>
+        <!-- provider 没返回 usage 的调用次数 >0 ⇒ token 数**偏低**，必须显式说明（别让人误读成"很省"） -->
+        <span v-if="result.tokenDetail?.unmetered_calls" class="meta-warn">
+          ⚠️ 有 {{ result.tokenDetail.unmetered_calls }} 次调用未返回用量，实际 token 高于此处统计
+        </span>
+      </div>
+    </details>
   </div>
 </template>
 
@@ -154,7 +158,7 @@ const modelsUsed = (() => {
 .steps { padding-left: 20px; font-size: 13px; line-height: 1.8; color: #cbd5e1; }
 .trace-list { display: flex; flex-direction: column; gap: 6px; }
 .trace-item { display: flex; gap: 8px; align-items: baseline; font-size: 12px; }
-.trace-idx { color: #64748b; min-width: 18px; }
+.trace-idx { color: #b1c1d5; min-width: 18px; }
 .trace-name { color: #fbbf24; background: #0f172a; padding: 2px 8px; border-radius: 6px; }
 .trace-args { color: #94a3b8; word-break: break-all; }
 .footer-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -167,8 +171,14 @@ const modelsUsed = (() => {
 .badge.ask { background: #1e3a8a; color: #bfdbfe; }
 .reason { font-size: 12px; color: #fca5a5; }
 .models { font-size: 12px; color: #93c5fd; cursor: help; }
-.meta { margin-left: auto; font-size: 12px; color: #64748b; }
-.meta-dim { color: #475569; }
+.meta { margin-left: auto; font-size: 12px; color: #b1c1d5; }
+.meta-dim { color: #aebed1; }
 /* 「N 次调用未返回用量」= token 数偏低 —— 用警示色，别让人误读成"很省" */
-.meta-warn { color: #b45309; font-size: 0.92em; }
+.meta-warn { color: #fbbf24; font-size: 0.92em; }
+.outcome { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+summary { color: #bbd9ff; font-size: 14px; cursor: pointer; }
+.outputs { list-style: none; padding: 8px 12px; background: #172b32; color: #bbf7d0; border-radius: 6px; overflow-wrap: anywhere; }
+.outputs code { user-select: all; }
+.footer-row, .trace-list { margin-top: 10px; }
+.trace-list { padding-left: 0; }
 </style>
