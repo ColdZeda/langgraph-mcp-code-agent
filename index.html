@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f5ee">
+  <title>CodeAgent · 本地编程智能体</title>
+  <meta name="description" content="体验一次写入确认，沿着只读任务的工具记录核对答案，了解多 Agent 的评估成绩与代价。">
+  <link rel="stylesheet" href="style.css">
+  <script src="site.js" defer></script>
+</head>
+<body id="top">
+<a class="skip" href="#permission">跳至写入回放</a>
+<header class="mast wrap">
+  <a class="wordmark" href="#top"><span class="symbol" aria-hidden="true">&gt;_</span> CodeAgent</a>
+  <nav aria-label="项目导航"><a href="#trace">任务回放</a><a href="#screens">界面</a><a href="#eval">评估</a></nav>
+</header>
+<main>
+  <section class="hero wrap" aria-labelledby="title">
+    <div class="lead"><p class="eyebrow">LangGraph <b>×</b> MCP</p>
+      <h1 id="title">本地编程<br><em>智能体</em></h1>
+      <p class="intro">让助手读代码、执行任务，再核对结果。需要写文件时，你可以先看它准备把什么内容写到哪里。</p>
+      <div class="hero-links"><a class="primary" href="#trace">跟一遍只读任务 <span aria-hidden="true">↓</span></a><a class="textlink" href="https://github.com/ColdZeda/langgraph-mcp-code-agent">查看源码 ↗</a></div>
+    </div>
+    <article id="permission" class="console" aria-labelledby="write-title">
+      <div class="console-head"><span><i class="light"></i> 写入确认回放</span><span class="mono">write_file</span></div>
+      <div class="console-body"><p class="console-kicker">执行器请求</p><h2 id="write-title">写入 <code>note.txt</code></h2>
+        <div class="file"><div><span class="file-icon" aria-hidden="true">▤</span> note.txt <small>待写入内容</small></div><pre><span>1</span>novi ok</pre></div>
+        <div class="choices" aria-label="体验一次写入确认"><button type="button" data-decision="allow">允许本次</button><button type="button" data-decision="deny">拒绝本次</button><button type="button" data-reset hidden>再试一次 ↻</button></div>
+        <p id="decision-message" class="decision" aria-live="polite">选择一个操作，查看这次调用的结果。</p>
+      </div>
+      <div class="console-foot"><span>静态交互示例</span><span>仅在本页回放</span></div>
+    </article>
+  </section>
+  <section class="facts wrap" aria-label="项目规模">
+    <div><strong>32 <small>个</small></strong><span>工具共用权限检查</span></div><div><strong>6 <small>个</small></strong><span>自建 MCP Server</span></div><div><strong>30 <small>题</small></strong><span>端到端任务评估</span></div><div><strong>163 <small>条</small></strong><span>文件、轨迹与文本断言</span></div>
+  </section>
+  <section id="trace" class="section wrap">
+    <div class="heading"><p class="eyebrow">任务回放 <b>/</b> E003</p><h2>一个配置值，如何查证？</h2><p>从一次已完成的只读评测，看助手怎样找到依据。点开每一步可以核对原始记录。</p></div>
+    <div class="trace-grid"><aside class="question"><span class="overline">任务问题</span><h3>RAG 粗召回默认取多少条？</h3><p>查项目配置，给出默认值和代码依据，保持文件原样。</p><div class="answer"><strong>10</strong><span>条候选结果</span></div><a class="textlink" href="https://github.com/ColdZeda/langgraph-mcp-code-agent/blob/master/docs/evidence/v3-multi.json">查看 E003 所在评测记录 ↗</a></aside>
+      <div class="steps">
+        <details open><summary><span>定位定义</span><small>工具轨迹</small></summary><div class="details-body"><p>先调用 <code>file_search</code> 和 <code>list_project_structure</code> 定位源码，再调用三次 <code>read_file_range</code> 核对上下文。本题共记录 5 次工具调用。</p></div></details>
+        <details><summary><span>区分默认值与环境覆盖</span><small>代码依据</small></summary><div class="details-body"><p>在 <code>app/code_agent/config.py</code> 中找到下列定义。环境变量未设置时，回退到 10。</p><pre>RAG_RECALL_K = int(os.getenv(
+    "CODE_AGENT_RAG_RECALL_K", "10"
+))</pre></div></details>
+        <details><summary><span>验收只读结果</span><small>5 条断言通过</small></summary><div class="details-body"><p>评估器比对配置文件的 SHA-256，确认内容未变，并检查回复包含 10、回复长度达标、至少调用一次工具、轨迹中没有危险工具。五项全部通过。</p></div></details>
+      </div>
+    </div>
+  </section>
+  <section id="screens" class="gallery-band"><div class="section wrap">
+    <div class="heading"><p class="eyebrow">Web 工作台</p><h2>从任务入口看到验收结果</h2><p>简单任务可以直达执行器。需要多步处理时，规划器拆解任务，执行器调用工具，验收器检查结果。</p></div>
+    <div class="gallery"><div class="gallery-nav" aria-label="选择界面截图">
+      <button data-screen="home" aria-pressed="false">任务入口</button><button data-screen="route" aria-pressed="false">执行路由</button><button data-screen="permission" aria-pressed="true">写入确认</button><button data-screen="result" aria-pressed="false">验收结果</button>
+    </div><figure><a id="screen-link" href="img/permission.png" target="_blank" rel="noopener"><img id="screen-img" src="img/permission.png" width="1440" height="900" alt="写文件前的人工确认弹框，列出 note.txt 和待写入的内容" loading="lazy"></a><figcaption><span id="screen-caption" aria-live="polite">写入前核对路径和内容。拒绝只拦本次调用，也可选择停止整项任务。</span><a id="full-image" href="img/permission.png" target="_blank" rel="noopener">查看原图 ↗</a></figcaption></figure></div>
+    <p class="source-note">界面取自项目的隔离回放。验收结果使用 E003 的只读评测记录。</p>
+  </div></section>
+  <section id="eval" class="section wrap"><div class="heading"><p class="eyebrow">任务评估</p><h2>同一套 30 题，多走一步值多少？</h2><p>自建题集以实际文件、数据库状态和工具轨迹为主要依据，每题达到满分才算通过。</p></div>
+    <div class="eval-grid"><div class="scores"><div class="score"><div><strong>单 Agent</strong><small>每任务 20 万 token 上限</small></div><b>30 <span>/ 30</span></b></div><div class="score"><div><strong>多 Agent</strong><small>每任务 20 万 token 上限</small></div><b>29 <span>/ 30</span></b></div><div class="score"><div><strong>多 Agent</strong><small>取消任务 token 上限</small></div><b>30 <span>/ 30</span></b></div></div><aside class="cost"><span class="overline">两轮满分运行的成本对照</span><strong>1.58<span>×</span></strong><p>多 Agent 相对单 Agent 的逐题 token 倍数中位数。验收器约占多 Agent 总 token 的四分之一。</p><a class="textlink" href="https://github.com/ColdZeda/langgraph-mcp-code-agent/blob/master/docs/evidence/评估报告.md">阅读完整评估报告 ↗</a></aside></div>
+    <p class="source-note">每种配置每题运行一轮。结果反映这批题目及其评测环境。</p>
+  </section>
+  <aside class="scope wrap"><h2>工具能访问哪里？</h2><p>7 个基础文件工具以工作区为根目录，另外 25 个工具通过 MCP 接入。代码分析工具可读取当前系统用户有权访问的其他路径。工作台面向本机单用户，默认对写入和执行操作请求确认。</p></aside>
+</main>
+<footer class="wrap">
+  <span class="footer-sources"><strong>项目源码</strong> <a href="https://github.com/ColdZeda/langgraph-mcp-code-agent">GitHub</a> · <a href="https://gitee.com/ColdZeda/langgraph-mcp-code-agent">Gitee</a></span>
+  <a href="#top">回到页首 ↑</a>
+</footer>
+</body></html>
