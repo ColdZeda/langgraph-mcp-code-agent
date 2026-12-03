@@ -127,8 +127,7 @@ function handleWsMessage(msg) {
     if (msg.confirmTimeoutSec) store.confirmTimeoutSec = msg.confirmTimeoutSec
     // 后端告诉我们"现在到底有没有可用的模型"——
     // 没有的话界面要显示引导并禁用发送（全新用户 clone 下来就是这个状态）。
-    if (typeof msg.modelReady === 'boolean') store.modelReady = msg.modelReady
-    if (typeof msg.modelError === 'string') store.modelError = msg.modelError
+    updateModelReadiness(msg)
     return
   }
   // 人工确认：后端要求确认某个工具调用 → 弹框（多个请求排队，逐个问）
@@ -374,6 +373,11 @@ export async function loadSession(threadId) {
   } catch { /* 服务未就绪时静默 */ }
 }
 
+function updateModelReadiness(data) {
+  if (typeof data.modelReady === 'boolean') store.modelReady = data.modelReady
+  if (typeof data.modelError === 'string') store.modelError = data.modelError
+}
+
 /** 取模型清单（「我的模型」+「系统默认」解析结果），给设置面板的下拉框当数据源。
  *  每项 `label` = 显示名、`model` = 实际调用名（不同时面板会补一句"实际调用 xxx"）。
  *  顺带把「当前生效模型」写进 store —— 顶栏常驻显示它。 */
@@ -381,6 +385,7 @@ export async function loadModels() {
   try {
     const res = await fetch('/api/models')
     const data = await res.json()
+    updateModelReadiness(data)
     store.effectiveModels = data.effectiveModels || {}
     return data
   } catch {

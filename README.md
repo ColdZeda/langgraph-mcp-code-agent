@@ -7,7 +7,7 @@
 
 [![CI](https://github.com/ColdZeda/langgraph-mcp-code-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/ColdZeda/langgraph-mcp-code-agent/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.13-blue)
-![Tests](https://img.shields.io/badge/tests-749%20%2B%205%20integration-brightgreen)
+![Tests](https://img.shields.io/badge/tests-752%20%2B%205%20integration-brightgreen)
 ![Eval](https://img.shields.io/badge/eval-30%2F30%20%C2%B7%20163%20assertions-success)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
@@ -20,7 +20,7 @@
 |---|---|
 | **评估**（30 题 / **163 条强断言**） | **single 30/30、multi 30/30**，平均分 **1.0000**；状态 124 / 轨迹 29 / 文本 10 全过 |
 | **成本画像**（multi ÷ single） | token **中位 1.58×**（总量 1.71×）、时间 2.07×；**Verifier 占总 token 25%** |
-| **自动化测试** | **749** 条单元/工具级（按 pytest 收集口径）+ **5** 条真集成测试（默认不跑，见「如何验证」） |
+| **自动化测试** | **752** 条单元/工具级（按 pytest 收集口径）+ **5** 条真集成测试（默认不跑，见「如何验证」） |
 | **覆盖率 / 静态检查** | 78%~79%（`--cov`，随依赖容器状态波动）/ `ruff check` + `ruff format --check` |
 | **RAG 检索对照**（2×2 消融 + 全量召回） | 正解文件 top-1 **0.40 → 0.60**、干扰项 0.60 → 0.40、延迟 12.8ms → 86.7ms（明细见「上下文工程」） |
 | **可控性** | 任务可随时停止（协作式取消：节点入口 / ReAct 每步 / 每次工具调用前，共 3 个检查点）+ **15 分钟墙钟**（人工确认期间不计时）；「预算或墙钟终止」与「验收未通过」严格区分，停止后已完成产物一律保留 |
@@ -254,7 +254,7 @@ uv run uvicorn app.web.server:app --port 8000
 ## 安全设计
 
 > **定位**：本工具是**本地单用户**的，安全目标**不是防外人，而是防 Agent 自己（或误操作）把本机搞坏**。
-> 所以边界画在**应用层**，而不是假装有 OS 级沙箱。
+> 7 个基础文件工具以工作区为根目录。代码分析工具可以读取当前系统用户有权访问的其他路径。权限档位决定哪些工具可以执行，操作系统权限决定宿主进程能够访问的资源。
 
 ### 三层防线（判据不同，**故意不合并**）
 
@@ -441,7 +441,7 @@ uv run python evals/rag_ablation.py --reps 10 --archive # 改造前后消融（�
 
 | 做什么 | 命令 | 说明 |
 |---|---|---|
-| 单元 + 工具级测试 | `uv run python -m pytest tests/ -q` | 默认选中 **749 条**，另有 5 条集成测试 |
+| 单元 + 工具级测试 | `uv run python -m pytest tests/ -q` | 默认选中 **752 条**，另有 5 条集成测试 |
 | 静态检查 | `uv run ruff check .` + `uv run ruff format --check .` | CI 里跑的就是这两条 |
 | **真集成测试**（要真依赖） | `uv run python -m pytest -m integration -v` | **5 条**：真 MySQL / 真 WSL / 真 SearXNG / 真 Redis / 真 RAG；环境不可用**自动跳过**。只能 Windows 本机跑（Linux runner 没有 WSL），所以**不在 CI 里** |
 | **RAG 本地模型装没装** | `uv run python scripts/fetch_models.py --dry-run` | 只看状态、**不下载**；缺模型时直接给装法 |

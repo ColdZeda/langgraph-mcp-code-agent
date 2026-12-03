@@ -409,3 +409,40 @@ def test_set_custom_models_clears_cache(tmp_path):
     second = reg.get_key("c")
     assert first is not second
     assert second.model_name == "m2"
+
+
+def test_web_follow_executor_uses_custom_credentials_on_restart_and_switch(web, client):
+    first = _add(client, model="shared-name").json()["id"]
+    other = _add(client, model="shared-name", api_key="other-secret").json()["id"]
+    roles = {"executor": first, "planner": other, "verifier": "", "router": ""}
+    assert client.post("/api/settings", json={"roles": roles}).json()["ok"]
+    saved = web.load_settings()
+    assert saved["roles"] == {"executor": first, "planner": other}
+    registry.set_role_models(dict.fromkeys(ROLE_NAMES, "stale-id"))
+    web.apply_settings(saved)
+    assert registry.role_models() == {**dict.fromkeys(ROLE_NAMES, first), "planner": other}
+    assert registry.get("verifier").openai_api_key.get_secret_value() == CUSTOM_KEY
+    assert registry.get("router") is registry.get("executor")
+    client.post("/api/settings", json={"roles": {"executor": other}})
+    assert client.get("/api/models").json()["roles"] == dict.fromkeys(ROLE_NAMES, other)
+
+
+def test_web_role_defaults_without_executor_and_legacy_model(web, monkeypatch, tmp_path):
+    defaults = {role: f"configured-{role}" for role in ROLE_NAMES}
+    reg = LLMRegistry(_cfg(tmp_path, roles=defaults))
+    monkeypatch.setattr(web, "registry", reg)
+    web.apply_settings({"model": "legacy", "roles": {"router": "independent"}})
+    assert reg.role_models() == {**dict.fromkeys(ROLE_NAMES, "legacy"), "router": "independent"}
+    web.apply_settings({})
+    assert reg.role_models() == defaults
+
+
+def test_model_list_reports_readiness_after_hot_rebuild(web, client, monkeypatch):
+    monkeypatch.setattr(web.runtime, "executor_agent", None)
+    monkeypatch.setattr(web.runtime, "model_error", "请配置模型")
+    before = client.get("/api/models").json()
+    assert before["modelReady"] is False and before["modelError"] == "请配置模型"
+    monkeypatch.setattr(web.runtime, "executor_agent", object())
+    monkeypatch.setattr(web.runtime, "model_error", "")
+    after = client.get("/api/models").json()
+    assert after["modelReady"] is True and after["modelError"] == ""

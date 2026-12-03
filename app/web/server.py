@@ -50,7 +50,7 @@ from app.code_agent.config import (
     VM_SERVER_PATH,
     setup_logging,
 )
-from app.code_agent.model.llm import ROLE_NAMES, build_llm, registry, set_llm
+from app.code_agent.model.llm import ROLE_NAMES, build_llm, registry
 from app.code_agent.security.permissions import (
     DEFAULT_MODE,
     MODE_LABELS,
@@ -298,38 +298,16 @@ def masked_settings(settings: dict) -> dict:
 
 
 def apply_settings(settings: dict) -> None:
-    """把（本地保存的）设置应用到 LLM 注册表。
-
-    ⚠️ 启动时也要走这里 —— 改造前 lifespan 只传了 model/base_url、**漏传 api_key**，
-    导致在界面里填的 Key 重启后失效。
-
-    **没有可用模型时不再致命**。
-    这里那句 `set_llm()` 会立刻去建一个 LLM 实例，于是"全新用户还没配 key"时
-    会在启动阶段抛 `ValueError` 把服务掀掉（实测：`rebuild_agents()` 已经容错了，
-    但 lifespan 里这一步又把整个进程带崩）。现在只记警告 ——
-    用户界面里填完 key 保存后，`/api/settings` 会再走一次这个函数，那时就正常建起来了。
-    """
-    try:
-        set_llm(
-            model=settings.get("model") or None,
-            base_url=settings.get("base_url") or None,
-            api_key=settings.get("api_key") or None,
-        )
-    except ValueError as e:  # 典型：还没有任何可用的 key
-        logger.warning("暂时没有可用模型（还没配置 API key）：%s", e)
-        logger.warning(
-            "→ 两种配法，任选其一：① 打开 http://127.0.0.1:8000 →「模型设置 → 我的模型」"
-            "填上 API 地址与密钥（推荐，改完即生效、不用重启）；"
-            "② 在 .env 里设置 MODEL_NAME / MODEL_BASE_URL / MODEL_API_KEY（改完要重启）。"
-        )
-    roles = settings.get("roles") or {}
-    # ⚠️ 这里必须**覆盖全部四个角色**（缺的用空串 = 恢复配置默认），不能只传文件里有的那几个：
-    #    否则"删掉一个自定义模型"这种会让某个角色**从文件里消失**，
-    #    而 `if roles:` 一挡就整个跳过 → 内存里那条旧覆盖留着，
-    #    于是角色拿着一个已经不存在的 id 去请求（被当成模型名直接发出去 → 难懂的 400）。
-    registry.set_role_models({r: str(roles.get(r) or "") for r in ROLE_NAMES})
-    # 用户自定义模型（Web「我的模型」）：**自带凭据**，与上面那组全局凭据互不影响
+    """先装载完整配置，再由 runtime 构建 agent；空角色动态继承 Web Executor。"""
+    registry.set_credentials(
+        base_url=settings.get("base_url") or "", api_key=settings.get("api_key") or ""
+    )
     registry.set_custom_models(settings.get("custom_models"))
+    roles = settings.get("roles") or {}
+    # 继承注册表键，保留对应的私有凭据和窗口；原始角色留空，下次换 Executor 仍能跟随。
+    # 未选 Web 模型时清除旧覆盖，让注册表继续使用各角色原有的配置默认。
+    default_key = roles.get("executor") or settings.get("model") or ""
+    registry.set_role_models({role: str(roles.get(role) or default_key) for role in ROLE_NAMES})
 
 
 @asynccontextmanager
@@ -501,6 +479,8 @@ async def list_models():
     return {
         "roles": registry.role_models(),
         "roleNames": list(ROLE_NAMES),
+        "modelReady": runtime.executor_agent is not None,
+        "modelError": runtime.model_error,
         "models": models,
         # 「当前生效模型」：四个角色**解析后**各自会用哪个 —— 界面顶栏常驻显示它。
         # 为什么要后端算：兜底链有三层（界面覆盖 → models.json → .env），前端自己拼容易算错。
@@ -534,7 +514,7 @@ async def update_settings(body: dict):
     if isinstance(roles_in, dict):
         cleaned = {r: str(v).strip() for r, v in roles_in.items() if r in ROLE_NAMES}
         merged = {**(settings.get("roles") or {}), **cleaned}
-        settings["roles"] = {r: v for r, v in merged.items() if v}  # 空值 = 恢复配置默认
+        settings["roles"] = {r: v for r, v in merged.items() if v}  # 空值交给 apply_settings 解析
 
     save_settings(settings)
 
@@ -588,11 +568,7 @@ async def upsert_custom_model(body: dict):
 
     settings["custom_models"] = [it for it in items if str(it.get("id")) != mid] + [item]
 
-    # **用户添加的第一个模型 = 四个角色的默认模型**。
-    # 为什么必须做：`roles` 为空时，每个角色都会回落到 `.env` 的 `MODEL_NAME`
-    # （`llm.py:104-110`），而面向用户的场景里 `.env` 往往是空的 ⇒
-    # 只把 Executor 指到新模型的话，其余三个角色会报"key 未配置"（实测踩过）。
-    # ⚠️ 只在**完全没配过角色**时补：用户自己选过角色模型就别动它。
+    # 保持首次添加时四个下拉框的初始选择；以后用户手动留空的角色动态跟随。
     if not (settings.get("roles") or {}):
         settings["roles"] = dict.fromkeys(ROLE_NAMES, mid)
 

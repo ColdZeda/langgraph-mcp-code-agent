@@ -15,7 +15,7 @@
 | 最近提交 | `git log --oneline -1`（别在文档里写死 hash —— 提交一次就过期）|
 | 远端 | `origin` = Gitee（镜像）· `github` = GitHub（主仓）；**tag `v1.0.0` 两边都有** |
 | CI | **passing**（`.github/workflows/ci.yml`）；跑 `ruff check` → `ruff format --check` → `pytest tests/ -v`，**不需要 `.env`** |
-| 测试 | 默认收集 **749** 条，另有 5 条集成测试；覆盖率 **78%~79%**（同一提交在不同环境下实测区间） |
+| 测试 | 默认收集 **752** 条，另有 5 条集成测试；覆盖率 **78%~79%**（同一提交在不同环境下实测区间） |
 | 评估 | **single 30/30 · multi 30/30**（平均分 1.0000，163 条断言）→ 报告 `docs/evidence/评估报告.md`；⚠️ **该成绩取自旧阈值口径**（压实 6000 / 单次输入 30000 / 任务 200000，且当时**还没有**按窗口推导）—— 与将来的新口径**不可直接对比** |
 | 仓库可见性 | **public** |
 
@@ -188,7 +188,7 @@ git grep -nE "agents[t]art|lepr[i]te" -- AGENTS.md README.md docs scripts tests 
 
 | 数字 | 值 | 怎么核 |
 |---|---|---|
-| 测试数 | 默认收集 **749** 条（另有 5 条集成测试） | `uv run python -m pytest tests/ -q` |
+| 测试数 | 默认收集 **752** 条（另有 5 条集成测试） | `uv run python -m pytest tests/ -q` |
 | 覆盖率 | **78%~79%**（会随环境波动：依赖容器在跑/全停时略不同 —— 同一提交实测到过这两个值） | 同上（`addopts` 自带 `--cov`，看 `TOTAL` 行） |
 | 评估题数 / 断言数 | 30 题 / 163 条 | `uv run python evals/run_e2e.py --list` |
 | MCP 工具数 | 25（+ 7 文件工具 = **32**） | `git grep -c "@mcp.tool" -- app/code_agent` |

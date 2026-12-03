@@ -53,19 +53,20 @@ const formError = ref('')
 const formTesting = ref(false)
 const formTestResult = ref(null)
 const formSaving = ref(false)
-const confirmDelete = ref('') // 二次确认：正在等"确认删除"的模型 id
+const confirmDelete = ref('')
+const deleting = ref(false)
 
 const hasModels = computed(() => customModels.value.length > 0)
 const modelOptions = computed(() =>
   customModels.value.map((m) => ({ value: m.id, label: m.label || m.model }))
 )
 const verifierSameAsExecutor = computed(
-  () => (roles.value.verifier || '') === (roles.value.executor || '')
+  () => roles.value.executor && (!roles.value.verifier || roles.value.verifier === roles.value.executor)
 )
 
 async function refresh() {
   const [settings] = await Promise.all([loadSettings(), loadModels()])
-  roles.value = { ...(settings.roles || {}) }
+  roles.value = Object.fromEntries(ROLES.map(({ key }) => [key, settings.roles?.[key] || '']))
   customModels.value = settings.customModels || []
 }
 
@@ -112,7 +113,14 @@ function rolesText(group) {
   return (group.roles || []).map((k) => ROLE_LABEL[k] || k).join('、')
 }
 
+function cancelForm() {
+  confirmDelete.value = ''
+  showForm.value = false
+  form.value.api_key = ''
+}
+
 function startAdd() {
+  confirmDelete.value = ''
   form.value = { id: '', label: '', model: '', base_url: '', api_key: '', context_window: '' }
   formError.value = ''
   formTestResult.value = null
@@ -120,6 +128,7 @@ function startAdd() {
 }
 
 function startEdit(m) {
+  confirmDelete.value = ''
   form.value = {
     id: m.id,
     label: m.label || '',
@@ -135,6 +144,7 @@ function startEdit(m) {
 }
 
 async function submitForm() {
+  confirmDelete.value = ''
   formError.value = ''
   if (!form.value.model.trim()) {
     formError.value = '「模型名」必填：必须是服务方要求的调用名（例如 glm-5.3）'
@@ -189,14 +199,25 @@ async function testForm() {
 }
 
 async function remove(id) {
-  const res = await deleteCustomModel(id)
-  confirmDelete.value = ''
-  if (!res.ok) {
-    error.value = res.error || '删除失败'
-    return
+  if (confirmDelete.value !== id || deleting.value) return
+  deleting.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    const res = await deleteCustomModel(id)
+    if (!res.ok) {
+      error.value = res.error || '删除失败'
+      return
+    }
+    if (showForm.value && form.value.id === id) cancelForm()
+    notice.value = '已删除'
+    await refresh()
+  } catch (e) {
+    error.value = notice.value ? '模型已删除，请重新打开设置刷新列表' : `删除请求失败：${e}`
+  } finally {
+    confirmDelete.value = ''
+    deleting.value = false
   }
-  await refresh()
-  notice.value = '已删除'
 }
 </script>
 
@@ -210,7 +231,7 @@ async function remove(id) {
 
       <!-- ── 角色模型 ───────────────────────────────────────────── -->
       <div class="section">
-        角色模型<span class="hint">（不给某个角色单独选的话，四个角色都用同一个）</span>
+        角色模型<span class="hint">（选定 Executor 后，其他角色可跟随它或单独选择）</span>
       </div>
 
       <div v-if="!hasModels" class="empty">
@@ -226,7 +247,7 @@ async function remove(id) {
           :disabled="!hasModels || store.sending"
           :title="optionTitle(roles[r.key])"
         >
-          <option value="">{{ hasModels ? '（跟随 Executor）' : '还没有模型' }}</option>
+          <option value="">{{ !hasModels ? '还没有模型' : r.key !== 'executor' && roles.executor ? '（跟随 Executor）' : '（配置默认）' }}</option>
           <option
             v-for="m in modelOptions"
             :key="m.value"
@@ -246,7 +267,7 @@ async function remove(id) {
       </label>
 
       <!-- ── 我的模型 ───────────────────────────────────────────── -->
-      <div class="section">我的模型<span class="hint">（自己的地址 + 自己的密钥）</span></div>
+      <div class="section">我的模型<span class="hint">（本机所有会话共用）</span></div>
 
       <div v-if="hasModels" class="custom-list">
         <div v-for="m in customModels" :key="m.id" class="custom-item">
@@ -255,18 +276,21 @@ async function remove(id) {
             <span class="mono">{{ m.model }}</span>
           </div>
           <div class="custom-actions">
-            <button class="mini" @click="startEdit(m)">编辑</button>
-            <button
-              class="mini danger"
-              @click="confirmDelete === m.id ? remove(m.id) : (confirmDelete = m.id)"
-            >
-              {{ confirmDelete === m.id ? '确认删除？' : '删除' }}
-            </button>
+            <template v-if="confirmDelete === m.id">
+              <button class="mini danger" :disabled="deleting" @click="remove(m.id)">
+                {{ deleting ? '删除中…' : '确认删除' }}
+              </button>
+              <button class="mini" :disabled="deleting" @click="confirmDelete = ''">取消删除</button>
+            </template>
+            <template v-else>
+              <button class="mini" :disabled="deleting || formSaving" @click="startEdit(m)">编辑</button>
+              <button class="mini danger" :disabled="deleting || formSaving" @click="confirmDelete = m.id">删除</button>
+            </template>
           </div>
         </div>
       </div>
 
-      <button v-if="!showForm" class="ghost wide add" @click="startAdd">
+      <button v-if="!showForm" class="ghost wide add" :disabled="deleting" @click="startAdd">
         ＋ 添加你的模型
       </button>
 
@@ -308,10 +332,10 @@ async function remove(id) {
           <button class="ghost" :disabled="formTesting" @click="testForm">
             {{ formTesting ? '测试中...' : '测试连接' }}
           </button>
-          <button class="primary" :disabled="formSaving" @click="submitForm">
+          <button class="primary" :disabled="formSaving || deleting" @click="submitForm">
             {{ formSaving ? '保存中...' : form.id ? '保存修改' : '添加' }}
           </button>
-          <button class="ghost" @click="showForm = false">取消</button>
+          <button class="ghost" :disabled="formSaving || deleting" @click="cancelForm">取消</button>
         </div>
       </div>
 
