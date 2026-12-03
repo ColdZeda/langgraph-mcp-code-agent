@@ -1,24 +1,23 @@
 # Code Agent
 
-> **项目仍在开发 / 测试中：请勿用于真实生产环境，也不要直接跑在你不想被改动的宿主机上。**
-> 它**真的会执行 shell 命令、读写本机文件**（这是它的能力，不是漏洞 —— 定位就是"本机单用户的助手"）。
-> 建议先在**可丢弃的环境**（虚拟机 / WSL / 有快照的机器）里试；默认权限档是「需确认」，
-> 在不熟悉的目录下**不要**切到「放开」。
+本机单用户编程助手。用 LangGraph 编排规划、执行与验收，通过 Web 或 CLI 查代码、操作文件和查询数据库。写文件前，用户可以检查目标路径与写入内容，再决定是否允许本次操作。
+
+![写入 note.txt 前核对内容并选择允许或拒绝](docs/evidence/ui-20261204/permission.png)
+*写入确认回放。弹框展示目标文件和待写入文本，可允许或拒绝本次调用，也可停止整项任务。*
+
+> 助手能执行 shell 并读写本机文件，默认权限为「需确认」。建议在可还原的虚拟机中试用。详见[安全设计](#安全设计)。
 
 [![CI](https://github.com/ColdZeda/langgraph-mcp-code-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/ColdZeda/langgraph-mcp-code-agent/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.13-blue)
 ![Tests](https://img.shields.io/badge/tests-752%20%2B%205%20integration-brightgreen)
-![Eval](https://img.shields.io/badge/eval-30%2F30%20%C2%B7%20163%20assertions-success)
+![Eval](https://img.shields.io/badge/eval-30%20tasks%20%C2%B7%20163%20assertions-success)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 ## 概览
 
-**它是什么**：本机单用户的 AI 编程 / 操作电脑助手。LangGraph 多 Agent（**Planner → Executor → Verifier**）
-+ MCP 工具层（32 个工具：PowerShell / MySQL / WSL2 / 搜索 / AST 与 diff / 本地知识库）+ Web UI 与 CLI 双入口。
-
 | 项 | 值 |
 |---|---|
-| **评估**（30 题 / **163 条强断言**） | **single 30/30、multi 30/30**，平均分 **1.0000**；状态 124 / 轨迹 29 / 文本 10 全过 |
+| **自建评估**（30 题 / 163 条断言） | 单 Agent **30/30**。多 Agent 在 20 万 token 上限下 **29/30**，取消该上限后 **30/30**。见[评估体系](#评估体系)。 |
 | **成本画像**（multi ÷ single） | token **中位 1.58×**（总量 1.71×）、时间 2.07×；**Verifier 占总 token 25%** |
 | **自动化测试** | **752** 条单元/工具级（按 pytest 收集口径）+ **5** 条真集成测试（默认不跑，见「如何验证」） |
 | **覆盖率 / 静态检查** | 78%~79%（`--cov`，随依赖容器状态波动）/ `ruff check` + `ruff format --check` |
@@ -30,9 +29,6 @@
 
 ![简单任务直通 Executor 的运行状态](docs/evidence/ui-20261204/route.png)
 *状态条显示实际路由、当前执行节点和步骤。*
-
-![写入文件时确认目标、内容和权限](docs/evidence/ui-20261204/permission.png)
-*确认前可核对目标路径和写入内容。「拒绝本次」拒绝当前调用，「停止任务」在下一个检查点结束整项任务。*
 
 ![E003 只读任务的验收结论、回答与工具调用数](docs/evidence/ui-20261204/result.png)
 *结果卡先显示结论和回答。执行器工具调用按完整轨迹计数，最多展示前 30 条。*
@@ -50,7 +46,7 @@
 
 **④ Agent 编排**：LangGraph `StateGraph` 三阶段 + `route_node` 复杂度路由（`auto` 模式），
 Verifier 打回上限 `MAX_RETRY=2`；执行过程通过 WebSocket 推**节点级进度**（不引 SSE）。
-工具层全部走 MCP stdio 子进程，**统一经一层包装**（权限判定 → 结果外置 → 只读缓存，三条入口 CLI/Web/评估都接）。
+6 个自建 MCP Server 通过 stdio 提供 25 个工具，另外 7 个基础文件工具在进程内加载。CLI、Web 和评估入口都把这 32 个工具交给同一层处理权限、结果外置和只读缓存。
 
 **⑤ 权限与 HITL**：32 个工具的三档档位表（只读 14 / 写执行 18 / 高危 6），默认「需确认」；
 判定在**缓存查询之前**（否则"曾经允许过"的缓存会让已被拒绝的调用照样返回）；Web 弹框 + CLI 询问 +
